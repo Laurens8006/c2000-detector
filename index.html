@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C2000 Detector</title>
+<style>
+:root{--bg:#0a0e13;--panel:#111821;--line:#1f2c3b;--text:#d8e2ee;--dim:#7a8b9f;--ok:#3ddc97;--alarm:#ff4d5e;--accent:#5aa9ff;--warn:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.02em}
+.pill{font-size:12px;padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
+.pill.sim{color:var(--warn);border-color:#5a4310}
+.pill.live{color:var(--ok);border-color:#1b5a41}
+.pill.off{color:var(--alarm);border-color:#6b2029}
+.spacer{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:14px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+#status{display:flex;flex-direction:column;gap:6px;justify-content:center;min-height:150px;transition:background .2s,border-color .2s}
+#status .big{font-size:26px;font-weight:700;letter-spacing:.01em}
+#status .sub{color:var(--dim);font-size:14px}
+#status.calm .big{color:var(--ok)}
+#status.cal .big{color:var(--accent)}
+#status.alarm{background:#2a1015;border-color:var(--alarm);animation:pulse .8s infinite alternate}
+#status.alarm .big{color:var(--alarm)}
+@keyframes pulse{to{background:#3a141b}}
+.meter{height:10px;background:#0c1219;border-radius:6px;overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn),var(--alarm));transition:width .25s}
+canvas{width:100%;display:block;border-radius:6px;background:#0b1118}
+#spec{height:230px}
+#wf{height:150px;margin-top:10px;image-rendering:pixelated}
+.cap{font-size:12px;color:var(--dim);margin:0 0 6px}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px;margin-top:14px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+label b{color:var(--text);font-weight:600;float:right}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+button{background:#18222e;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{background:#12361f;border-color:var(--ok);color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500;font-size:12px}
+td.act{color:var(--alarm);font-weight:600}
+.foot{color:var(--dim);font-size:12px;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>C2000 Detector</h1>
+    <span id="mode" class="pill">verbinden…</span>
+    <span class="spacer"></span>
+    <button id="snd">Geluid aan</button>
+  </header>
+
+  <div class="grid">
+    <div id="status" class="card cal">
+      <div class="big">Verbinden…</div>
+      <div class="sub">&nbsp;</div>
+      <div class="meter"><i id="meter"></i></div>
+      <div class="sub" id="siminfo" style="font-size:13px;min-height:2.6em"></div>
+    </div>
+    <div class="card">
+      <p class="cap">Spectrum 380–385 MHz (kanalen van 25 kHz) · lijn = piek in de laatste meting, grijs = baseline, stippellijn = drempel</p>
+      <canvas id="spec"></canvas>
+      <p class="cap" style="margin-top:10px">Waterval (stijging t.o.v. baseline, nieuwste bovenaan)</p>
+      <canvas id="wf"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <div class="controls">
+      <label>Drempel boven baseline <b id="v_thr"></b><input id="thr" type="range" min="2" max="30" step="0.5"></label>
+      <label>Pulsen nodig (k) <b id="v_k"></b><input id="k" type="range" min="1" max="6" step="1"></label>
+      <label>… binnen <b id="v_win"></b><input id="win" type="range" min="2" max="60" step="1"></label>
+      <label>Alarm blijft staan <b id="v_hold"></b><input id="hold" type="range" min="1" max="30" step="1"></label>
+      <label>RTL-SDR gain <b id="v_gain"></b><input id="gain" type="range" min="0" max="50" step="0.5"></label>
+    </div>
+    <div class="btns">
+      <button id="testbeep">Testpiep</button>
+      <button id="reset">Baseline opnieuw leren</button>
+      <button id="simv" hidden>Simuleer voertuig (puls om de 4 s)</button>
+      <button id="simg" hidden>Simuleer gesprek</button>
+      <button id="simb" hidden>Simuleer breedbandstoring</button>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <p class="cap">Gebeurtenissen (ook opgeslagen in events.csv)</p>
+    <table><thead><tr><th>Tijd</th><th>Duur</th><th>Kanaal</th><th>Max</th></tr></thead><tbody id="ev"></tbody></table>
+  </div>
+  <p class="foot">Dit apparaat meet alleen dát er een smalbandig signaal in de band opduikt. Er wordt niets gedecodeerd of afgeluisterd.</p>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const N = 200, F0 = 380.0, DF = 0.025, dpr = window.devicePixelRatio || 1;
+let last = null, soundOn = false, actx = null, lockUntil = 0, lastCfg = '';
+
+/* ---------- geluid ---------- */
+function ensureAudio(){ if(!actx){ try{ actx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} } if(actx && actx.state==='suspended') actx.resume(); }
+function beep(strength){
+  if(!actx) return;
+  const s = Math.min(1, (strength||15)/30), o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.value = 900 + 700*s;
+  const t = actx.currentTime;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t+0.01); g.gain.exponentialRampToValueAtTime(0.0001, t+0.11);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+0.12);
+}
+function beepLoop(){
+  if(soundOn && last && last.alarm){
+    beep(last.strength);
+    setTimeout(beepLoop, 720 - 580*Math.min(1, last.strength/30));
+  } else setTimeout(beepLoop, 120);
+}
+beepLoop();
+$('#snd').onclick = e => { soundOn = !soundOn; if(soundOn){ ensureAudio(); beep(10); } e.target.textContent = soundOn ? 'Geluid uit' : 'Geluid aan'; e.target.classList.toggle('on', soundOn); };
+$('#testbeep').onclick = () => { ensureAudio(); beep(20); setTimeout(()=>beep(25),180); };
+
+/* ---------- canvas ---------- */
+function fit(c){ const r = c.getBoundingClientRect(); c.width = Math.round(r.width*dpr); c.height = Math.round(r.height*dpr); }
+const spec = $('#spec'), wf = $('#wf'), wfBuf = document.createElement('canvas');
+wfBuf.width = N; wfBuf.height = 100;
+const wg = wfBuf.getContext('2d'); wg.fillStyle = '#0b1118'; wg.fillRect(0,0,N,100);
+function fitAll(){ fit(spec); fit(wf); if(last) drawSpec(last); drawWf(); }
+addEventListener('resize', fitAll);
+
+function drawSpec(m){
+  const g = spec.getContext('2d'), W = spec.width, H = spec.height, padB = 22*dpr, padT = 8*dpr;
+  g.clearRect(0,0,W,H);
+  const thr = m.cfg.threshold_db, lv = m.levels, bs = m.baseline;
+  let lo = Math.min(...bs) - 4, hi = Math.max(...lv, ...bs.map(b => b + m.common + thr)) + 4;
+  if(hi - lo < 20) hi = lo + 20;
+  const X = i => (i + 0.5)/N*W, Y = d => H - padB - (d-lo)/(hi-lo)*(H-padB-padT);
+  g.font = (11*dpr)+'px system-ui'; g.fillStyle = '#7a8b9f'; g.strokeStyle = '#1f2c3b'; g.lineWidth = 1;
+  for(let f=380; f<=385; f++){
+    const x = (f-F0)/(DF*N)*W;
+    g.beginPath(); g.moveTo(x,padT); g.lineTo(x,H-padB); g.stroke();
+    g.textAlign = f===380 ? 'left' : f===385 ? 'right' : 'center'; g.fillText(f+' MHz', x, H-6*dpr);
+  }
+  g.fillStyle = 'rgba(255,77,94,.28)';
+  m.trig.forEach(i => g.fillRect(X(i)-W/N*0.75, padT, W/N*1.5, H-padB-padT));
+  const line = (arr, add, color, w, dash) => {
+    g.beginPath(); g.strokeStyle = color; g.lineWidth = w*dpr; g.setLineDash(dash||[]);
+    arr.forEach((v,i) => { const x = X(i), y = Y(v+add); i ? g.lineTo(x,y) : g.moveTo(x,y); });
+    g.stroke(); g.setLineDash([]);
+  };
+  line(bs, 0, '#55657a', 1);
+  line(bs, m.common + thr, '#ffb020', 1, [5*dpr,4*dpr]);
+  line(lv, 0, m.alarm ? '#ff4d5e' : '#5aa9ff', 1.6);
+  if(m.alarm){
+    g.fillStyle = '#ff4d5e'; g.textAlign = 'center';
+    const px = Math.min(Math.max(X(m.peak_idx), 40*dpr), W-40*dpr);
+    g.fillText(m.peak_mhz.toLocaleString('nl-NL',{minimumFractionDigits:3})+' MHz', px, padT+10*dpr);
+  }
+}
+function wfColor(v){ const t = Math.min(1, Math.max(0,(v+2)/32)); return `hsl(${240-240*t},80%,${14+36*t}%)`; }
+function pushWf(m){
+  wg.drawImage(wfBuf, 0, 1);
+  m.rel.forEach((v,i) => { wg.fillStyle = wfColor(v); wg.fillRect(i,0,1,1); });
+  drawWf();
+}
+function drawWf(){
+  const g = wf.getContext('2d'); g.imageSmoothingEnabled = false;
+  g.clearRect(0,0,wf.width,wf.height); g.drawImage(wfBuf, 0,0,N,100, 0,0,wf.width,wf.height);
+}
+
+/* ---------- status ---------- */
+const fmt = (v,d=3) => v.toLocaleString('nl-NL',{minimumFractionDigits:d,maximumFractionDigits:d});
+function setStatus(m){
+  const st = $('#status'), big = st.querySelector('.big'), sub = st.querySelector('.sub');
+  st.className = 'card ' + (m.calibrating ? 'cal' : m.alarm ? 'alarm' : 'calm');
+  if(m.calibrating){ big.textContent = 'Kalibreren…'; sub.textContent = `Omgeving leren (${m.progress[0]}/${m.progress[1]}). Zet niets te dicht bij de antenne.`; }
+  else if(m.alarm){ big.textContent = 'C2000-activiteit'; sub.textContent = `Kanaal ${fmt(m.peak_mhz)} MHz · +${fmt(m.strength,0)} dB`; }
+  else { big.textContent = 'Rustig'; sub.textContent = 'Geen nieuwe zenders in 380–385 MHz'; }
+  $('#meter').style.width = Math.min(100, m.strength/30*100) + '%';
+  const si = m.sim, el = $('#siminfo');
+  if(!si) el.textContent = '';
+  else if(si.kind === 'pulse') el.textContent = `Simulatie: voertuig onderweg op ${fmt(si.mhz)} MHz, nog ${si.remaining} s. Pulsen verzonden: ${si.sent}, door de detector beluisterd: ${si.heard}.`;
+  else el.textContent = `Simulatie: gesprek op ${fmt(si.mhz)} MHz, nog ${si.remaining} s.`;
+  document.title = m.alarm ? 'ALARM · C2000' : 'C2000 Detector';
+  const p = $('#mode'); p.textContent = m.mode === 'sim' ? 'simulatie' : 'RTL-SDR live'; p.className = 'pill ' + (m.mode === 'sim' ? 'sim' : 'live');
+  $('#simv').hidden = $('#simg').hidden = $('#simb').hidden = m.mode !== 'sim';
+}
+function setEvents(list){
+  $('#ev').innerHTML = list.length ? list.map(e => `<tr><td class="${e.bezig?'act':''}">${e.tijd}${e.bezig?' · bezig':''}</td><td>${fmt(e.duur,1)} s</td><td>${fmt(e.mhz)} MHz</td><td>+${fmt(e.max,0)} dB</td></tr>`).join('') : '<tr><td colspan="4" style="color:var(--dim)">Nog niets gedetecteerd</td></tr>';
+}
+
+/* ---------- instellingen ---------- */
+const ctl = {thr:['threshold_db',v=>fmt(v,1)+' dB'], k:['k',v=>v], win:['window_s',v=>v+' s'], hold:['hold_s',v=>v+' s'], gain:['gain',v=>fmt(v,1)+' dB']};
+let postTimer = null;
+function syncControls(cfg){
+  for(const id in ctl){ const [key,f] = ctl[id]; $('#'+id).value = cfg[key]; $('#v_'+(id==='thr'?'thr':id)).textContent = f(+cfg[key]); }
+}
+for(const id in ctl){
+  $('#'+id).addEventListener('input', () => {
+    lockUntil = Date.now() + 1500;
+    const body = {}; for(const i in ctl){ body[ctl[i][0]] = +$('#'+i).value; $('#v_'+i).textContent = ctl[i][1](+$('#'+i).value); }
+    clearTimeout(postTimer);
+    postTimer = setTimeout(() => fetch('/api/config',{method:'POST',body:JSON.stringify(body)}), 150);
+  });
+}
+$('#reset').onclick = () => fetch('/api/reset',{method:'POST',body:'{}'});
+$('#simv').onclick = () => fetch('/api/simulate/vehicle',{method:'POST',body:JSON.stringify({duration:60,kind:'pulse'})});
+$('#simg').onclick = () => fetch('/api/simulate/vehicle',{method:'POST',body:JSON.stringify({duration:15,kind:'speech'})});
+$('#simb').onclick = () => fetch('/api/simulate/broadband',{method:'POST',body:JSON.stringify({duration:12})});
+
+/* ---------- verbinding ---------- */
+function connect(){
+  const es = new EventSource('/events');
+  es.onmessage = e => {
+    const m = JSON.parse(e.data); last = m;
+    setStatus(m); drawSpec(m); pushWf(m); setEvents(m.events);
+    const s = JSON.stringify(m.cfg);
+    if(s !== lastCfg && Date.now() > lockUntil){ lastCfg = s; syncControls(m.cfg); }
+  };
+  es.onerror = () => { const p = $('#mode'); p.textContent = 'verbinding weg'; p.className = 'pill off'; };
+}
+fitAll(); setEvents([]); connect();
+</script>
+</body>
+</html>

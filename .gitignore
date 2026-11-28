@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+events.csv
+pulses.csv
+*.png

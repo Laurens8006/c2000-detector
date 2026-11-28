@@ -1,0 +1,19 @@
+# Zero 2 W als losse weergave: de detector draait op de laptop, deze Pi toont alleen de balk en piept.
+#   1. Pas het IP-adres (of de naam) van de laptop hieronder aan, en User/paden als die anders zijn.
+#   2. sudo cp c2000-lcd-remote.service /etc/systemd/system/
+#   3. sudo systemctl daemon-reload && sudo systemctl enable --now c2000-lcd-remote
+#   Logboek bekijken: journalctl -u c2000-lcd-remote -f
+[Unit]
+Description=C2000 detector, weergave van de laptop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/tetra-detector
+ExecStart=/home/pi/c2000/bin/python lcd.py --remote http://192.168.0.20:8080 --buzzer-pin 13
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

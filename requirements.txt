@@ -1,0 +1,9 @@
+# Laptop of Pi
+numpy
+scipy           # aanbevolen: snellere FFT, vooral op een Pi (op Pi OS: sudo apt install python3-scipy)
+pillow          # alleen voor lcd.py
+pyrtlsdr        # alleen voor de echte stick, niet voor --sim (heeft ook librtlsdr nodig: dnf/apt install rtl-sdr)
+
+# Alleen op de Pi, optioneel (op Pi OS installeren via apt)
+# gpiozero      # buzzer
+# evdev         # tik op het scherm om te dempen
